@@ -79,17 +79,9 @@ pinned:
     existing: true
 ```
 
-Dreamer puts two pins on one side next to each other, so move each relay
-pane under its window's sidebar once; a window keeps a pin where you moved
-it. With the panes `dream pin list --json` names, per window:
-
-```sh
-tmux join-pane -d -v -l 14 -s %RELAY -t %SIDEBAR   # the relay below the sidebar
-tmux resize-pane -t %SIDEBAR -x 34                  # the column back to 34
-```
-
-A window opened later gets the relay beside the sidebar again: move it the
-same way.
+Dreamer puts two pins on one side next to each other; the Session Sidebar
+(0.2.9 or newer) moves the relay below itself, in every window, new ones
+too, and keeps the column's sizes.
 
 Or let it run with no pane: `relay` starts it when it is not running
 (`dream app start msrdic.agent-relay`), and `dream app view <instance>`
