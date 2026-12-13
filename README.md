@@ -64,9 +64,37 @@ dream app install dreamer-agent-relay/agent-relay
 ln -s ~/.config/dreamer/apps/msrdic.agent-relay/bin/relay ~/.local/bin/relay
 ```
 
-The app runs in the background, with no pane. `relay` starts it when it is
-not running (`dream app start msrdic.agent-relay`); `dream app ps` lists it,
-and `dream app view <instance>` shows its queue.
+To see its queue below the [Session Sidebar](https://github.com/msrdic/dreamer-session-sidebar),
+pin it after the sidebar in `~/.config/dreamer/dreamer.yaml`:
+
+```yaml
+pinned:
+  - app: msrdic.session-sidebar
+    side: left
+    size: 34
+    existing: true
+  - app: msrdic.agent-relay
+    side: left
+    size: 34
+    existing: true
+```
+
+Dreamer puts two pins on one side next to each other, so move each relay
+pane under its window's sidebar once; a window keeps a pin where you moved
+it. With the panes `dream pin list --json` names, per window:
+
+```sh
+tmux join-pane -d -v -l 14 -s %RELAY -t %SIDEBAR   # the relay below the sidebar
+tmux resize-pane -t %SIDEBAR -x 34                  # the column back to 34
+```
+
+A window opened later gets the relay beside the sidebar again: move it the
+same way.
+
+Or let it run with no pane: `relay` starts it when it is not running
+(`dream app start msrdic.agent-relay`), and `dream app view <instance>`
+shows its queue. Run one or the other, not both: `dream app ps` lists
+what runs.
 
 After an update that asks for more (a new entry in `capabilities`), stop
 it (`dream app stop <instance>`): Dreamer starts an instance again with the

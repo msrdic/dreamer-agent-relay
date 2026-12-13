@@ -1,6 +1,6 @@
 ┌ Agent Relay ─────────────────────────────────────────────────────────────────┐
-│0 waiting · relay send TARGET "message" from any agent's shell                │
-│No messages yet.                                                              │
+│Relay · nothing waiting                                                       │
+│No messages yet. Agents send with: relay send WINDOW "…"                      │
 │                                                                              │
 │                                                                              │
 │                                                                              │

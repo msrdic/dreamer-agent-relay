@@ -2,11 +2,12 @@
 # agent runs `relay send slAIser "..."`; the relay types the message into
 # that window's agent when it waits at an empty prompt.
 #
-# It runs in the background, with no pane: `relay` starts it when it is not
+# Pin it below the Session Sidebar (see the README), or let it run with no
+# pane: `relay` starts it when it is not
 # running (dream app start msrdic.agent-relay). `dream app view` shows its queue.
 schema_version = 2
 id = "msrdic.agent-relay"
-version = "0.1.3"
+version = "0.1.4"
 title = "Agent Relay"
 # tmux.topology, terminal.list and terminal.read: which agents there are, and
 # whether one waits at an empty prompt. leases.* and terminal.input: typing a

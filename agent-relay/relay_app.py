@@ -228,27 +228,34 @@ def follower():
 shown = [None]
 
 
+MARKS = {relay.PENDING: "…", relay.DELIVERED: "✓", relay.FAILED: "✗", relay.EXPIRED: "✗"}
+
+
 def describe(m):
+    """One row, narrow enough for a side panel: ✓ 23:00 grunt → slAIser"""
     s = m.get("sender") or {}
-    frm = s.get("window") or ("%%%d" % s["pane"] if s.get("pane") is not None else "a shell")
+    frm = s.get("window") or ("%%%d" % s["pane"] if s.get("pane") is not None else "shell")
     to = m["to"].get("window") or "%%%d" % m["to"]["pane"]
     when = time.strftime("%H:%M", time.localtime(m["delivered"] or m["created"]))
-    state = m["status"] + (" (%s)" % m["why"] if m["why"] and m["status"] == relay.PENDING else "")
-    first = m["text"].strip().splitlines()[0] if m["text"].strip() else ""
-    return "%s  %s → %s  %s  %s" % (when, frm, to, state, first[:60])
+    return "%s %s %s → %s" % (MARKS.get(m["status"], "?"), when, frm, to)
 
 
 def tree():
     with lock:
         msgs = sorted(queue, key=lambda m: m["created"], reverse=True)[:50]
-        waiting = sum(1 for m in queue if m["status"] == relay.PENDING)
-    head = problem[0] or "%d waiting · relay send TARGET \"message\" from any agent's shell" % waiting
+        waiting = [m for m in queue if m["status"] == relay.PENDING]
+    head = problem[0] or ("Relay · %d waiting" % len(waiting) if waiting else "Relay · nothing waiting")
     children = [{"key": "head", "type": "text", "text": head}]
+    if waiting:
+        m = min(waiting, key=lambda m: m["created"])
+        children.append({"key": "why", "type": "text",
+                         "text": "%s: %s" % (m["to"].get("window") or "?", m["why"] or "waiting")})
     rows = [{"key": "m" + m["id"], "type": "item", "cells": [describe(m)]} for m in msgs]
     if rows:
         children.append({"key": "messages", "type": "list", "title": "Messages", "children": rows})
     else:
-        children.append({"key": "none", "type": "text", "text": "No messages yet."})
+        children.append({"key": "none", "type": "text",
+                         "text": "No messages yet. Agents send with: relay send WINDOW \"…\""})
     return {"title": "Agent Relay", "status": "",
             "root": {"key": "main", "type": "column", "children": children}}
 
