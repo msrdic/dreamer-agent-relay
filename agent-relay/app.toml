@@ -1,0 +1,24 @@
+# Agent Relay: agents in different windows send each other messages. An
+# agent runs `relay send slAIser "..."`; the relay types the message into
+# that window's agent when it waits at an empty prompt.
+#
+# It runs in the background, with no pane: `relay` starts it when it is not
+# running (dream app start msrdic.agent-relay). `dream app view` shows its queue.
+schema_version = 2
+id = "msrdic.agent-relay"
+version = "0.1.3"
+title = "Agent Relay"
+# tmux.topology, terminal.list and terminal.read: which agents there are, and
+# whether one waits at an empty prompt. leases.* and terminal.input: typing a
+# message into its prompt, stopped at once when you type there.
+capabilities = ["process", "tmux.topology", "terminal.list", "terminal.read",
+                "terminal.input", "leases.acquire", "leases.release"]
+# The agents are in other panes than this app's.
+all_panes = true
+
+[package]
+description = "Agents in different windows send each other messages"
+repository = "https://github.com/msrdic/dreamer-agent-relay"
+
+[process]
+command = ["python3", "relay_app.py"]

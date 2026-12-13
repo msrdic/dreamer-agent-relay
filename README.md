@@ -1,0 +1,111 @@
+# Agent Relay
+
+Agents in different [Dreamer](https://github.com/probablyrobot/dreamer)
+windows send each other messages. In the window where you model a pencil
+stand, you tell its agent:
+
+> Use `relay` to ask the slAIser agent to open a ticket for arc moves and
+> implement them.
+
+and it runs
+
+```sh
+relay send slAIser "Open a ticket for G2/G3 arc moves in the K1C profile and implement them. …"
+```
+
+When the agent in the slAIser window is idle at an empty prompt, the relay
+types the message there, as you would, with who sent it and how to answer:
+
+```text
+Message from the claude agent in window "blackwing stand" (pane %47, folder blackwing-pencil-stand), sent with relay:
+
+Open a ticket for G2/G3 arc moves in the K1C profile and implement them. …
+
+To answer, run: relay send %47 "<your answer>"
+```
+
+The receiving agent needs nothing installed beyond the `relay` command:
+the message says how to answer. Any agent that runs shell commands can
+send; any agent with a text prompt can receive.
+
+## The command
+
+```text
+relay agents                     the agents you can send to
+relay send TARGET MESSAGE...     queue a message (MESSAGE, or stdin when left out or -)
+relay send --wait TARGET ...     and wait until it is typed in (at most 10 min)
+relay status [ID]                the messages, newest last
+```
+
+TARGET is a window's name, a project folder's name (or part of either,
+when only one agent matches), or a pane (`%53`). A window with two agents
+needs the pane.
+
+## When a message is typed in
+
+- **Only into an idle agent at an empty prompt.** Claude Code and Codex are
+  read from their screens: not while they work, not while they ask you
+  something, and never over text typed at their prompt. Other agents (pi,
+  opencode, gemini, …) get it once they printed nothing for 10 s.
+- **Never over you.** The relay leases the pane (Dreamer's interaction
+  lease), looks at the screen once more, pastes the message, and presses
+  Enter. A key you press in that pane revokes the lease, and the relay's
+  next input there is refused.
+- **One at a time.** The oldest message for a pane first, then 15 s before
+  the next one there, so the agent starts on the first.
+- **Kept.** The queue is on disk; a message not typed in within a day is
+  dropped (`relay status` says so).
+
+## Install
+
+```sh
+git clone git@github.com:msrdic/dreamer-agent-relay.git
+dream app install dreamer-agent-relay/agent-relay
+ln -s ~/.config/dreamer/apps/msrdic.agent-relay/bin/relay ~/.local/bin/relay
+```
+
+The app runs in the background, with no pane. `relay` starts it when it is
+not running (`dream app start msrdic.agent-relay`); `dream app ps` lists it,
+and `dream app view <instance>` shows its queue.
+
+After an update that asks for more (a new entry in `capabilities`), stop
+it (`dream app stop <instance>`): Dreamer starts an instance again with the
+grant it was first given, and the next `relay` starts it anew.
+
+## How it works
+
+`agent-relay/` is a Dreamer process app (Python, standard library only):
+
+- `relay_app.py` talks to Dreamer, looks at the panes once a second, types
+  messages in, and answers `relay` on `127.0.0.1:47632`. Only with the
+  token in `~/.local/state/dreamer-agent-relay/token` (yours alone, mode
+  600), from no web page (no `Origin`), and to that address (no DNS
+  rebinding).
+- `relay.py` holds the rules: which agents there are, which one a target
+  names, when one is ready, what is typed, the queue.
+- `states.py` reads agents' screens. It is the Session Sidebar's
+  ([msrdic/dreamer-session-sidebar](https://github.com/msrdic/dreamer-session-sidebar)),
+  copied; keep the two the same.
+- `bin/relay` is the command.
+
+The queue and the token are state, in `~/.local/state/dreamer-agent-relay/`,
+not in Dreamer's configuration directory, which `dream env` saves and
+publishes.
+
+## Limits
+
+- **This machine only.** Agents on a remote host are not reached.
+- **It arrives as a prompt.** Its first line says it comes from another
+  agent, not from you; the receiving agent acts on it as on any prompt,
+  under its own permissions. Anyone who can run `relay` can type into your
+  agents' prompts, which is anyone who can already run commands as you.
+- **Codex's placeholder.** An empty Codex prompt that shows a placeholder
+  hint looks like typed text, and waits until the hint is gone.
+
+## Development
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover tests
+dream app check agent-relay
+dream app test agent-relay
+```

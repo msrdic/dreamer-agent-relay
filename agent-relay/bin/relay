@@ -1,0 +1,170 @@
+#!/usr/bin/env python3
+"""relay: send a message to the agent in another Dreamer window.
+
+  relay agents                     the agents you can send to
+  relay send TARGET MESSAGE...     queue a message (MESSAGE, or stdin when left out or -)
+  relay send --wait TARGET ...     and wait until it is typed in (at most 10 min)
+  relay status [ID]                the messages, newest last
+
+TARGET is a window's name, a project folder's name, or a pane (%53). The
+message is typed into that agent's prompt when it is idle at an empty
+prompt, with who sent it and how to answer. Sent from an agent's pane, the
+answer comes back to that pane.
+
+The Agent Relay app (msrdic.agent-relay) delivers; relay starts it when it
+is not running.
+"""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+APP_ID = "msrdic.agent-relay"
+ORIGIN = "http://127.0.0.1:47632"
+STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+                     "dreamer-agent-relay")
+
+
+def fail(text, code=1):
+    sys.stderr.write("relay: %s\n" % text)
+    sys.exit(code)
+
+
+def dream():
+    return shutil.which("dream") or os.path.expanduser("~/.local/bin/dream")
+
+
+def up():
+    try:
+        with urllib.request.urlopen(ORIGIN + "/health", timeout=1) as r:
+            return json.loads(r.read()).get("app") == APP_ID
+    except (OSError, ValueError):
+        return False
+
+
+def start():
+    """Start the app unless Dreamer runs it already; wait for it."""
+    if up():
+        return
+    try:
+        ps = subprocess.run([dream(), "app", "ps", "--json"], capture_output=True, text=True, timeout=10)
+        running = APP_ID in ps.stdout
+        if not running:
+            r = subprocess.run([dream(), "app", "start", APP_ID], capture_output=True, text=True, timeout=20)
+            if r.returncode != 0:
+                fail("cannot start %s: %s" % (APP_ID, (r.stderr or r.stdout).strip()))
+    except (OSError, subprocess.TimeoutExpired) as e:
+        fail("cannot run dream: %s" % e)
+    for _ in range(40):
+        if up():
+            return
+        time.sleep(0.25)
+    fail("%s does not answer on %s (dream app ps shows how it runs)" % (APP_ID, ORIGIN))
+
+
+def ask(method, path, body=None):
+    start()
+    try:
+        with open(os.path.join(STATE, "token")) as f:
+            secret = f.read().strip()
+    except OSError:
+        fail("no token in %s: is %s installed?" % (STATE, APP_ID))
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(ORIGIN + path, data=data, method=method, headers={
+        "Authorization": "Bearer " + secret, "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        try:
+            out = json.loads(e.read())
+        except ValueError:
+            out = {"error": "HTTP %d" % e.code}
+        out["_status"] = e.code
+        return out
+    except OSError as e:
+        fail("the relay did not answer: %s" % e)
+
+
+def own_pane():
+    p = os.environ.get("TMUX_PANE", "")
+    return int(p[1:]) if p.startswith("%") and p[1:].isdigit() else None
+
+
+def show_agents(agents, mine=None):
+    for a in agents:
+        me = "  (you)" if a["pane"] == mine else ""
+        print("%%%-4d %-8s %-24s %s%s" % (a["pane"], a["agent"], a["window"], a["folder"], me))
+
+
+def cmd_agents(_args):
+    out = ask("GET", "/agents")
+    if "error" in out:
+        fail(out["error"])
+    show_agents(out["agents"], own_pane())
+
+
+def cmd_send(args):
+    wait = "--wait" in args
+    args = [a for a in args if a != "--wait"]
+    if not args:
+        fail("usage: relay send [--wait] TARGET MESSAGE...", 2)
+    target, words = args[0], args[1:]
+    text = sys.stdin.read() if not words or words == ["-"] else " ".join(words)
+    if not text.strip():
+        fail("the message is empty", 2)
+    out = ask("POST", "/send", {"to": target, "text": text, "from": own_pane()})
+    if "error" in out:
+        sys.stderr.write("relay: %s\n" % out["error"])
+        if out.get("agents"):
+            sys.stderr.write("the agents:\n")
+            show_agents(out["agents"], own_pane())
+        sys.exit(1)
+    m = out["message"]
+    to = "%s (%%%d, %s)" % (m["to"]["window"], m["to"]["pane"], m["to"]["agent"])
+    print("queued %s for %s: typed in when it is idle at an empty prompt" % (m["id"], to))
+    if not wait:
+        return
+    for _ in range(600):
+        time.sleep(1)
+        now = next((x for x in ask("GET", "/messages")["messages"] if x["id"] == m["id"]), None)
+        if not now:
+            fail("message %s is gone" % m["id"])
+        if now["status"] != "pending":
+            print("%s %s" % (now["status"], now["why"]).strip())
+            sys.exit(0 if now["status"] == "delivered" else 1)
+    fail("still waiting after 10 min: %s" % now["why"])
+
+
+def cmd_status(args):
+    msgs = ask("GET", "/messages").get("messages") or []
+    if args:
+        msgs = [m for m in msgs if m["id"] == args[0]]
+    for m in sorted(msgs, key=lambda m: m["created"]):
+        s = m.get("sender") or {}
+        frm = s.get("window") or ("%%%d" % s["pane"] if s.get("pane") is not None else "shell")
+        when = time.strftime("%Y-%m-%d %H:%M", time.localtime(m["created"]))
+        first = m["text"].strip().splitlines()[0][:50] if m["text"].strip() else ""
+        print("%s  %s  %s -> %s  %s%s  %s" % (
+            m["id"], when, frm, m["to"]["window"], m["status"],
+            " (%s)" % m["why"] if m["why"] else "", first))
+
+
+def main():
+    args = sys.argv[1:]
+    if not args or args[0] in ("-h", "--help", "help"):
+        print(__doc__.strip())
+        return
+    commands = {"agents": cmd_agents, "send": cmd_send, "status": cmd_status}
+    if args[0] not in commands:
+        fail("unknown command `%s`; see relay --help" % args[0], 2)
+    commands[args[0]](args[1:])
+
+
+if __name__ == "__main__":
+    main()
