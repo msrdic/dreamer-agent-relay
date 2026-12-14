@@ -24,6 +24,7 @@ import time
 sys.dont_write_bytecode = True  # no cache files in the installed package
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import claude_messages  # noqa: E402
 import relay  # noqa: E402
 
 APP_ID = "msrdic.agent-relay"
@@ -39,6 +40,7 @@ TOKEN = os.path.join(STATE, "token")
 # runtime directory): only then the queue, the endpoint, and typing.
 LIVE = [bool(os.environ.get("DREAMER_RUNTIME_DIR"))]
 POLL_S = 1.0
+CLAUDE_EVERY_S = 15.0  # how often Claude Code's transcripts are read for its own messages
 PASTE_SETTLE_S = 0.4  # between pasting a message and pressing Enter
 
 # ---- Talking to Dreamer --------------------------------------------------------------
@@ -110,6 +112,21 @@ queue = []  # the messages, as relay.new_message makes them
 known = {"agents": [], "terminals": {}, "at": 0.0}  # the last look at the panes
 last_typed = {}  # pane -> when a message was typed there
 problem = [None]  # why the relay cannot work, in words
+claude_seen = []  # messages Claude Code sessions sent each other with its own tool
+claude_reader = claude_messages.Reader(HOME_DIR, relay.EXPIRE_S)
+
+
+def read_claude():
+    """Read Claude Code's own messages again. Returns whether the list changed."""
+    try:
+        found = claude_reader.scan()
+    except OSError:
+        return False
+    with lock:
+        if found == claude_seen:
+            return False
+        claude_seen[:] = found
+    return True
 
 
 def look():
@@ -210,6 +227,7 @@ def keep():
 
 
 def follower():
+    read_at = 0.0
     while True:
         try:
             look()
@@ -217,6 +235,10 @@ def follower():
             problem[0] = None
         except (Refused, RuntimeError) as e:
             changed, problem[0] = True, "Cannot read Dreamer: %s" % e
+        if time.time() - read_at >= CLAUDE_EVERY_S:
+            read_at = time.time()
+            if read_claude():
+                publish()
         if changed:
             keep()
             publish()
@@ -240,9 +262,33 @@ def describe(m):
     return "%s %s %s → %s" % (MARKS.get(m["status"], "?"), when, frm, to)
 
 
+CLAUDE_MARKS = {"read": "✓", "sent": "…"}
+
+
+def window_of(folder, windows):
+    """The window of the agent working in folder, else the folder; a socket
+    address (a session Claude Code named no other way) as "a session"."""
+    if folder.startswith("uds:"):
+        return "a session"
+    return windows.get(folder) or folder or "?"
+
+
+def describe_claude(m, windows):
+    """One row for a message Claude Code sent with its own tool: ✓ 00:44 nephronomics → deyta-term ·cc"""
+    when = time.strftime("%H:%M", time.localtime(m["at"]))
+    return "%s %s %s → %s ·cc" % (CLAUDE_MARKS.get(m["status"], "?"), when,
+                                  window_of(m["from"], windows), window_of(m["to"], windows))
+
+
 def tree():
     with lock:
-        msgs = sorted(queue, key=lambda m: m["created"], reverse=True)[:50]
+        windows = {}
+        for a in known["agents"]:
+            if a.get("folder") and a.get("window"):
+                windows.setdefault(a["folder"], a["window"])
+        rows = [(m["created"], "m" + m["id"], describe(m)) for m in queue]
+        rows += [(m["at"], "c%d-%s" % (m["at"], m["from"]), describe_claude(m, windows))
+                 for m in claude_seen]
         waiting = [m for m in queue if m["status"] == relay.PENDING]
     head = problem[0] or ("Relay · %d waiting" % len(waiting) if waiting else "Relay · nothing waiting")
     children = [{"key": "head", "type": "text", "text": head}]
@@ -250,7 +296,8 @@ def tree():
         m = min(waiting, key=lambda m: m["created"])
         children.append({"key": "why", "type": "text",
                          "text": "%s: %s" % (m["to"].get("window") or "?", m["why"] or "waiting")})
-    rows = [{"key": "m" + m["id"], "type": "item", "cells": [describe(m)]} for m in msgs]
+    rows = [{"key": k, "type": "item", "cells": [text]}
+            for _, k, text in sorted(rows, key=lambda r: r[0], reverse=True)[:50]]
     if rows:
         children.append({"key": "messages", "type": "list", "title": "Messages", "children": rows})
     else:
@@ -320,7 +367,7 @@ class Endpoint(http.server.BaseHTTPRequestHandler):
             return self.reply(200, {"agents": look()})
         if self.path == "/messages":
             with lock:
-                return self.reply(200, {"messages": list(queue)})
+                return self.reply(200, {"messages": list(queue), "claude": list(claude_seen)})
         self.reply(404, {"error": "not found"})
 
     def do_POST(self):

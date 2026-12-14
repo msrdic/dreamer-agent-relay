@@ -92,6 +92,24 @@ After an update that asks for more (a new entry in `capabilities`), stop
 it (`dream app stop <instance>`): Dreamer starts an instance again with the
 grant it was first given, and the next `relay` starts it anew.
 
+## Claude Code's own messages
+
+Claude Code has its own way for one session to message another on this
+machine (its `SendMessage` tool, after `ListAgents`). An agent may use it
+in place of `relay send`. Those messages never pass through the relay,
+but the relay shows them in its list too, marked `·cc`:
+
+    ✓ 00:44 nephronomics → deyta-term ·cc
+
+`✓` means the receiving session has the message; `…` means only the sender's
+side is known so far. The relay finds them in the sessions' transcripts
+(`~/.claude/projects` and every profile's `~/.claude-NAME/projects`),
+which it reads every 15 seconds. Each transcript is read only from where
+the last read stopped, and only transcripts changed in the last day are
+read. A message to a session's own subagent is left out, and nothing read
+there is written anywhere. Names are windows where an agent works in that
+folder, else the folder.
+
 ## How it works
 
 `agent-relay/` is a Dreamer process app (Python, standard library only):
@@ -106,6 +124,7 @@ grant it was first given, and the next `relay` starts it anew.
 - `states.py` reads agents' screens. It is the Session Sidebar's
   ([msrdic/dreamer-session-sidebar](https://github.com/msrdic/dreamer-session-sidebar)),
   copied; keep the two the same.
+- `claude_messages.py` finds Claude Code's own messages in its transcripts.
 - `bin/relay` is the command.
 
 The queue and the token are state, in `~/.local/state/dreamer-agent-relay/`,
