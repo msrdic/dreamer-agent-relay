@@ -7,7 +7,7 @@
 # running (dream app start msrdic.agent-relay). `dream app view` shows its queue.
 schema_version = 2
 id = "msrdic.agent-relay"
-version = "0.1.4"
+version = "0.1.5"
 title = "Agent Relay"
 # tmux.topology, terminal.list and terminal.read: which agents there are, and
 # whether one waits at an empty prompt. leases.* and terminal.input: typing a
