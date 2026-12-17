@@ -65,6 +65,12 @@ class Messages(unittest.TestCase):
         got = cm.Reader(self.home, 86400).scan(self.now)
         self.assertEqual([(m["to"], m["status"]) for m in got], [("slAIser", "read")])
 
+    def test_a_resumed_session_repeating_its_old_transcript_shows_each_message_once(self):
+        lines = send("/u/blackwing-stand", self.iso, "Slicer", ASK, CROSS, 1)
+        self.write(".claude", "-stand", lines, name="old.jsonl")
+        self.write(".claude", "-stand", lines, name="resumed.jsonl")
+        self.assertEqual(len(cm.Reader(self.home, 86400).scan(self.now)), 1)
+
     def test_one_not_received_yet_is_sent(self):
         self.write(".claude", "-stand", send("/u/blackwing-stand", self.iso, "Slicer", ASK, CROSS, 1))
         got = cm.Reader(self.home, 86400).scan(self.now)

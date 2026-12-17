@@ -287,8 +287,8 @@ def tree():
             if a.get("folder") and a.get("window"):
                 windows.setdefault(a["folder"], a["window"])
         rows = [(m["created"], "m" + m["id"], describe(m)) for m in queue]
-        rows += [(m["at"], "c%d-%s" % (m["at"], m["from"]), describe_claude(m, windows))
-                 for m in claude_seen]
+        rows += [(m["at"], "c%d" % i, describe_claude(m, windows))
+                 for i, m in enumerate(claude_seen)]
         waiting = [m for m in queue if m["status"] == relay.PENDING]
     head = problem[0] or ("Relay · %d waiting" % len(waiting) if waiting else "Relay · nothing waiting")
     children = [{"key": "head", "type": "text", "text": head}]

@@ -158,7 +158,15 @@ def pair(sent, got):
         for g in rest:
             out.append({"at": g["at"], "from": g["from"], "to": g["to"], "summary": "",
                         "text": g["text"], "status": "read", "read": g["at"]})
-    return sorted(out, key=lambda m: m["at"])
+    # A resumed session's transcript starts with the old one's entries: the
+    # same message, read in two files, is one message.
+    once, seen = [], set()
+    for m in sorted(out, key=lambda m: m["at"]):
+        k = (m["at"], m["from"], key(m["text"]))
+        if k not in seen:
+            seen.add(k)
+            once.append(m)
+    return once
 
 
 def roots(home):
